@@ -4,3 +4,7 @@ Baekjoon/.vscode/
 test.cpp
 *.out
 a.md
+.omc/
+.claude/
+scripts/test_recommend.py
+__pycache__/

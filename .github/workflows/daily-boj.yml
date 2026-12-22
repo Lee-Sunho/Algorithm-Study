@@ -1,0 +1,17 @@
+name: daily-boj
+
+on:
+  schedule:
+    - cron: "0 0 * * *"  # 매일 09:00 KST
+  workflow_dispatch:
+
+jobs:
+  recommend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # 풀이 날짜를 git 기록에서 읽음
+      - run: python3 scripts/recommend.py today --send
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
