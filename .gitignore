@@ -8,3 +8,5 @@ a.md
 .claude/
 scripts/test_recommend.py
 __pycache__/
+scripts/.venv/
+scripts/.env

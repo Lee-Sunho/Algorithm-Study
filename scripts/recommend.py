@@ -20,6 +20,9 @@ from pathlib import Path
 HANDLE = "sunho329"
 ROOT = Path(__file__).resolve().parent.parent
 POOL_PATH = ROOT / "scripts" / "pool.json"
+SKIP_PATH = ROOT / "scripts" / "skip.json"  # 디스코드 ✗ 버튼 기록 (boj_bot.py가 씀)
+LATER_DAYS = 14  # "나중에 다시"는 이 기간 동안 추천 안 함
+SKIP = set()     # main()에서 채움
 TAGS = {  # solved.ac v4 태그 키: 가중치
     "sim": 2, "impl": 2, "bfs": 2, "dfs": 2, "brute": 2, "backtrack": 2,
     "prefix_sum": 1, "greedy": 1, "binary_search": 1, "dp": 1,
@@ -76,6 +79,15 @@ def solved_dates():
     return dates
 
 
+def load_skip(today=None):
+    """추천에서 뺄 문제: 영구 제외 + 최근 '나중에' 누른 문제."""
+    if not SKIP_PATH.exists():
+        return set()
+    s, today = json.loads(SKIP_PATH.read_text()), today or TODAY
+    return set(s.get("never", [])) | {int(i) for i, d in s.get("later", {}).items()
+                                     if (today - dt.date.fromisoformat(d)).days < LATER_DAYS}
+
+
 def load_pool():
     pool = json.loads(POOL_PATH.read_text())
     TAG_KO.update(pool.get("tag_names", {}), **SHORT_KO)
@@ -87,7 +99,7 @@ def candidates(tag, lo, hi, problems, solved):
     if items is None:
         items = [p for p in problems.values()
                  if tag in p["tags"] and lo <= p["level"] <= hi and p["solved"] >= MIN_SOLVED]
-    return [p for p in items if p["id"] not in solved]
+    return [p for p in items if p["id"] not in solved and p["id"] not in SKIP]
 
 
 def tag_days(problems, solved):
@@ -127,7 +139,7 @@ def today(problems, classics, solved):
     # 복습(3일에 한 번): 60일 넘게 안 푼 유형의 정석 문제로 쉬운 칸 대체. 오래된 유형일수록 잘 뽑힘
     stale = [t for t in tag_order(()) if days[t] > REVIEW_DAYS] if TODAY.toordinal() % REVIEW_EVERY == 0 else []
     for t in stale:
-        ids = [i for i in classics.get(t, []) if i in problems]
+        ids = [i for i in classics.get(t, []) if i in problems and i not in SKIP]
         unsolved = [i for i in ids if i not in solved]
         easy_ones = [i for i in unsolved if problems[i]["level"] <= EASY[1]]
         pid = rng.choice(easy_ones or unsolved) if unsolved else min(ids, key=solved.get, default=None)
@@ -168,13 +180,13 @@ def similar(pid, problems, solved, n=3):
         return len(bt & s) / len(bt | s) - 0.1 * abs(p["level"] - base["level"]), p.get("solved", 0)
 
     cands = [p for p in problems.values()
-             if p["id"] != pid and p["id"] not in solved
+             if p["id"] != pid and p["id"] not in solved and p["id"] not in SKIP
              and bt & set(p["tags"]) and abs(p["level"] - base["level"]) <= 2]
     return base, sorted(cands, key=score, reverse=True)[:n]
 
 
 def send(header, picks):
-    url = os.environ.get("DISCORD_WEBHOOK_URL") or sys.exit("DISCORD_WEBHOOK_URL 환경변수가 없습니다.")
+    """봇 토큰이 있으면 봇으로(✓/✗ 버튼 포함, 클릭은 boj_bot.py가 처리), 없으면 웹훅으로."""
     color = {"b": 0xAD5600, "s": 0x435F7A, "g": 0xEC9A00, "p": 0x27E2A4}
     embeds = [{
         "title": f"[{tier_ko(p['level'])}] {p['id']} {p['title']}",
@@ -182,16 +194,26 @@ def send(header, picks):
         "description": f"{note}\n유형: ||{tags_ko(p)}||",
         "color": color.get(tier(p["level"])[0], 0),
     } for p, note in picks]
-    body = json.dumps({"content": header, "embeds": embeds}).encode()
-    req = urllib.request.Request(url, body, {"Content-Type": "application/json",
-                                             "User-Agent": "DiscordBot (boj-daily, 1.0)"})
-    urllib.request.urlopen(req, timeout=10)
+    body = {"content": header, "embeds": embeds}
+    headers = {"Content-Type": "application/json", "User-Agent": "DiscordBot (boj-daily, 1.0)"}
+    token, channel = os.environ.get("DISCORD_BOT_TOKEN"), os.environ.get("DISCORD_CHANNEL_ID")
+    if token and channel:
+        url = f"https://discord.com/api/v10/channels/{channel}/messages"
+        headers["Authorization"] = f"Bot {token}"
+        body["components"] = [{"type": 1, "components": [
+            {"type": 2, "style": 3, "label": f"풀었음 {p['id']}", "emoji": {"name": "✅"}, "custom_id": f"done:{p['id']}"},
+            {"type": 2, "style": 4, "label": f"패스 {p['id']}", "emoji": {"name": "✖️"}, "custom_id": f"x:{p['id']}"},
+        ]} for p, _ in picks]
+    else:
+        url = os.environ.get("DISCORD_WEBHOOK_URL") or sys.exit("DISCORD_BOT_TOKEN/CHANNEL_ID나 DISCORD_WEBHOOK_URL이 필요합니다.")
+    urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), headers), timeout=10)
 
 
 def main():
     args = [a for a in sys.argv[1:] if a != "--send"]
     problems, classics = load_pool()
     solved = solved_dates()
+    SKIP.update(load_skip())
     if args == ["today"]:
         header = f"📅 {TODAY:%m/%d} 오늘의 백준"
         picks = today(problems, classics, solved)

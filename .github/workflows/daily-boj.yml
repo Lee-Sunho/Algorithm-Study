@@ -14,4 +14,6 @@ jobs:
           fetch-depth: 0  # 풀이 날짜를 git 기록에서 읽음
       - run: python3 scripts/recommend.py today --send
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}  # 봇 설정이 없을 때만 사용
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_ID: ${{ secrets.DISCORD_CHANNEL_ID }}
