@@ -34,7 +34,13 @@ EASY = (8, 10)    # 실버3 ~ 실버1
 HARD = (11, 13)   # 골드5 ~ 골드3
 REVIEW_DAYS = 60
 REVIEW_EVERY = 3  # 복습은 며칠에 한 번
-MIN_SOLVED = 200  # 맞은 사람 수 하한 (마이너 문제 제외)
+MIN_SOLVED = {8: 2000, 9: 1500, 10: 1200, 11: 1000, 12: 700, 13: 500}  # 티어별 맞은 사람 수 하한
+MATH_TAGS = {  # 수학 개념이 필요한 유형은 추천에서 제외
+    "math", "arithmetic", "number_theory", "combinatorics", "prime_test", "prime_sieve", "prime_factor",
+    "euclidean", "ext_euclidean", "modinv", "crt", "euler_phi", "flt", "exp_squaring", "big", "prob",
+    "exp_linearity", "stat", "geom", "3d_geom", "hyper_geom", "hull", "calculus", "linalg", "lp",
+    "incl_excl", "mobius_inversion", "miller_rabin", "pollard_rho", "fft", "kitamasa", "game", "numerical_analysis",
+}
 TODAY = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
 
 
@@ -59,6 +65,7 @@ def api(query):
         with urllib.request.urlopen(req, timeout=10) as r:
             return [{"id": p["problemId"], "level": p["level"], "tags": [t["key"] for t in p["tags"]],
                      "solved": p["solvedUserCount"],
+                     "ko": any(t["ojId"] == "boj" and t["language"] == "ko" for t in p["titles"]),
                      "title": next((t["title"] for t in p["titles"] if t["language"] == "ko"), p["titles"][0]["title"])}
                     for p in json.load(r)["problems"]]
     except Exception:
@@ -94,12 +101,17 @@ def load_pool():
     return {p["id"]: p for p in pool["problems"]}, pool["classics"]
 
 
+def good(p):
+    """한국어 문제 + 수학 유형 아님 + 티어별로 충분히 많이 푼 문제."""
+    return (p.get("ko", True) and not MATH_TAGS & set(p["tags"])
+            and p.get("solved", 0) >= MIN_SOLVED.get(p["level"], 0))
+
+
 def candidates(tag, lo, hi, problems, solved):
-    items = api(f"*{tier(lo)}..{tier(hi)} #{tag} -@{HANDLE} s#{MIN_SOLVED}..")
+    items = api(f"*{tier(lo)}..{tier(hi)} #{tag} -@{HANDLE} s#{MIN_SOLVED[hi]}..")
     if items is None:
-        items = [p for p in problems.values()
-                 if tag in p["tags"] and lo <= p["level"] <= hi and p["solved"] >= MIN_SOLVED]
-    return [p for p in items if p["id"] not in solved and p["id"] not in SKIP]
+        items = [p for p in problems.values() if tag in p["tags"] and lo <= p["level"] <= hi]
+    return [p for p in items if good(p) and p["id"] not in solved and p["id"] not in SKIP]
 
 
 def tag_days(problems, solved):
@@ -180,7 +192,7 @@ def similar(pid, problems, solved, n=3):
         return len(bt & s) / len(bt | s) - 0.1 * abs(p["level"] - base["level"]), p.get("solved", 0)
 
     cands = [p for p in problems.values()
-             if p["id"] != pid and p["id"] not in solved and p["id"] not in SKIP
+             if p["id"] != pid and p["id"] not in solved and p["id"] not in SKIP and good(p)
              and bt & set(p["tags"]) and abs(p["level"] - base["level"]) <= 2]
     return base, sorted(cands, key=score, reverse=True)[:n]
 

@@ -2,7 +2,7 @@ name: daily-boj
 
 on:
   schedule:
-    - cron: "0 0 * * *"  # 매일 09:00 KST
+    - cron: "23 23 * * *"  # 매일 08:23 KST (정각은 GitHub 혼잡으로 지연이 잦음)
   workflow_dispatch:
 
 jobs:
